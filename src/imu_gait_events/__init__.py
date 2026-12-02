@@ -3,7 +3,7 @@
 from imu_gait_events.detect import DetectionResult, detect
 from imu_gait_events.metrics import EventScores, match_events
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 __all__ = [
     "DetectionResult",

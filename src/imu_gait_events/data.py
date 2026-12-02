@@ -5,10 +5,12 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import time
+import urllib.error
+import urllib.request
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.request import urlretrieve
 
 import numpy as np
 import pandas as pd
@@ -22,6 +24,9 @@ ZENODO_RECORD = "17629131"
 ZENODO_FILENAME = "zenodo.zip"
 ZENODO_URL = f"https://zenodo.org/records/{ZENODO_RECORD}/files/{ZENODO_FILENAME}?download=1"
 ZENODO_MD5 = "e78b5b64494031203f2b018f5aa7354c"
+USER_AGENT = (
+    "imu-gait-events/0.1.1 (research; +https://github.com/liuzijunnn-ops/imu-gait-events)"
+)
 
 CONDITION_LABELS = {
     "walking_2": "Treadmill 2 km/h",
@@ -86,6 +91,35 @@ def _is_extracted(dest: Path) -> bool:
     return len(files) >= 100
 
 
+
+def _download(url: str, dest: Path, *, attempts: int = 3, timeout: float = 120.0) -> None:
+    """Fetch ``url`` into ``dest`` via a temporary file, with retries and a User-Agent."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    last_error: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response, tmp.open("wb") as handle:
+                while True:
+                    chunk = response.read(1 << 20)
+                    if not chunk:
+                        break
+                    handle.write(chunk)
+            if tmp.stat().st_size == 0:
+                raise RuntimeError(f"Empty response from {url}")
+            tmp.replace(dest)
+            return
+        except (urllib.error.URLError, TimeoutError, OSError, RuntimeError) as exc:
+            last_error = exc
+            tmp.unlink(missing_ok=True)
+            if attempt < attempts:
+                wait = 2 * attempt
+                print(f"  download failed ({exc}); retrying in {wait}s ({attempt}/{attempts})")
+                time.sleep(wait)
+    raise RuntimeError(f"Failed to download {url}: {last_error}") from last_error
+
+
 def download_dataset(data_dir: Path | None = None, *, force: bool = False) -> Path:
     """Download and extract the Zenodo archive. Returns the extracted root."""
     data_dir = Path(data_dir) if data_dir is not None else default_data_dir()
@@ -97,11 +131,10 @@ def download_dataset(data_dir: Path | None = None, *, force: bool = False) -> Pa
     archive = data_dir / ZENODO_FILENAME
     if force or not archive.is_file() or md5sum(archive) != ZENODO_MD5:
         print(f"Downloading {ZENODO_URL}")
-        tmp = archive.with_suffix(".zip.part")
-        urlretrieve(ZENODO_URL, tmp)
-        tmp.replace(archive)
+        _download(ZENODO_URL, archive)
         checksum = md5sum(archive)
         if checksum != ZENODO_MD5:
+            archive.unlink(missing_ok=True)
             raise RuntimeError(
                 f"Checksum mismatch for {archive}: got {checksum}, expected {ZENODO_MD5}"
             )

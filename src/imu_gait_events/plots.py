@@ -6,6 +6,14 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import os
+import matplotlib
+
+# These modules only write PNG files. Use a non-interactive backend unless
+# the caller already chose one (e.g. MPLBACKEND=TkAgg).
+if os.environ.get("MPLBACKEND") is None:
+    matplotlib.use("Agg")
+
 from matplotlib import pyplot as plt
 from matplotlib.lines import Line2D
 
@@ -98,6 +106,87 @@ def plot_example_trial(
     axes[0].set_title(
         f"{trial.subject} — {trial.condition_label}  "
         f"(triangles down = IC / heel strike, up = FC / toe-off)"
+    )
+    handles = [
+        Line2D([0], [0], marker="v", color="none", markerfacecolor=REF_COLOR, markersize=8, label="Reference"),
+    ]
+    for method in detections:
+        handles.append(
+            Line2D(
+                [0],
+                [0],
+                marker="v",
+                color="none",
+                markerfacecolor=METHOD_COLORS.get(method, "#009E73"),
+                markersize=8,
+                label=METHOD_LABELS.get(method, method),
+            )
+        )
+    axes[0].legend(handles=handles, loc="upper right", frameon=True, fontsize=8)
+    fig.tight_layout()
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(dest, bbox_inches="tight")
+    plt.close(fig)
+    return dest
+
+
+def plot_synthetic_demo(
+    acc_xyz,
+    fs: float,
+    ic_times,
+    fc_times,
+    detections: dict,
+    dest: Path,
+    *,
+    t0: float = 6.0,
+    window_s: float = 8.0,
+) -> Path:
+    """Two-panel overlay of synthetic reference events and detections (no GRF)."""
+    _apply_style()
+    n = acc_xyz.shape[0]
+    t = np.arange(n) / fs
+    duration = n / fs
+    t1 = min(duration, t0 + window_s)
+    mask = (t >= t0) & (t <= t1)
+    along, _ = long_axis_signal(acc_xyz)
+    ap, _ = anteroposterior_signal(acc_xyz)
+
+    fig, axes = plt.subplots(2, 1, figsize=(9.5, 5.4), sharex=True)
+    series = [
+        (along, "Thigh long-axis acceleration (g)"),
+        (ap, "Thigh AP-proxy acceleration (g)"),
+    ]
+    for ax, (y, ylabel) in zip(axes, series):
+        ax.plot(t[mask], y[mask], color="#4D4D4D", lw=1.0, zorder=2)
+        ax.set_ylabel(ylabel)
+
+        def _marks(times, color: str, marker: str, size: float, z: int) -> None:
+            sel = times[(times >= t0) & (times <= t1)]
+            if sel.size:
+                ax.scatter(
+                    sel,
+                    np.interp(sel, t, y),
+                    s=size,
+                    c=color,
+                    marker=marker,
+                    zorder=z,
+                    linewidths=0.6,
+                    edgecolors="white",
+                )
+                for s in sel:
+                    ax.axvline(s, color=color, alpha=0.25, lw=0.8, zorder=1)
+
+        _marks(ic_times, REF_COLOR, "v", 36, 5)
+        _marks(fc_times, REF_COLOR, "^", 36, 5)
+        for method, det in detections.items():
+            color = METHOD_COLORS.get(method, "#009E73")
+            _marks(det.ic_times, color, "v", 22, 4)
+            _marks(det.fc_times, color, "^", 22, 4)
+
+    axes[-1].set_xlabel("Time (s)")
+    axes[0].set_title(
+        "Synthetic thigh IMU  (triangles down = IC / heel strike, up = FC / toe-off)"
     )
     handles = [
         Line2D([0], [0], marker="v", color="none", markerfacecolor=REF_COLOR, markersize=8, label="Reference"),

@@ -8,6 +8,22 @@ The evaluation below was produced by the commands in [Reproduce](#reproduce) on 
   <img src="figures/metrics_by_condition.png" alt="F1 and MAE by walking condition for both methods" width="900">
 </p>
 
+## Quick start
+
+Python 3.10 or later. No dataset download is required for this path:
+
+```bash
+git clone https://github.com/liuzijunnn-ops/imu-gait-events.git
+cd imu-gait-events
+python -m venv .venv
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+imu-gait-events demo        # synthetic thigh IMU; also: python -m imu_gait_events demo
+pytest                      # unit tests on known-timing signals
+```
+
+The demo is a smoke test with designed event times, not the Lendt (2025) evaluation below. GitHub Actions runs `pytest` and `imu-gait-events demo` on Python 3.10 and 3.12. To reproduce the tables and figures in this README, see [Reproduce](#reproduce).
+
 ## Problem
 
 Spatiotemporal gait metrics used in sports science and clinical monitoring — stride time, stance time, swing time, cadence — start from reliable IC and FC times. Laboratory force plates and instrumented insoles remain the reference, but they do not travel well outside the lab. A single thigh-worn accelerometer is already common in free-living activity studies. The question this repository asks, and answers with public data, is how well two literature methods recover ipsilateral IC and FC from that one sensor.
@@ -65,7 +81,7 @@ This project does **not** use the companion preprint’s trained temporal convol
 
 ## Install
 
-Python 3.10 or later. From the repository root:
+See [Quick start](#quick-start) for a complete install. From an already-cloned repository:
 
 ```bash
 python -m venv .venv
@@ -75,7 +91,15 @@ pip install -e ".[dev]"
 
 ## Reproduce
 
-One command downloads the dataset (if needed), runs both detectors on every trial, and writes the tables and figures:
+First confirm the detectors on the bundled synthetic trial (no download):
+
+```bash
+imu-gait-events demo
+```
+
+On the copy shipped in this repository, that command recovers all 17 designed final-contact events with the Gurchiek detector (F1 0.944, MAE 40.0 ms) and all 17 designed initial-contact and final-contact events with the TKEO detector (F1 1.000, MAE 10.0 ms). Gurchiek initial-contact times come from a 1 *g* crossing of a filtered signal and are not recovered on this stylised waveform (see the outdoor discussion in [Results](#results)); that stage is evaluated on the force-insole dataset.
+
+One command then downloads the Lendt (2025) archive if needed, runs both detectors on every trial, and writes the tables and figures:
 
 ```bash
 imu-gait-events run
@@ -174,8 +198,10 @@ src/imu_gait_events/   # installable package
   tkeo.py              # Lozano-García et al. (2024) TKEO detector
   metrics.py           # ±tolerance matching, F1, timing error
   evaluate.py          # batch evaluation and figure writers
-  cli.py               # imu-gait-events download | evaluate | run
-tests/                 # unit tests on synthetic / known-timing signals
+  synthetic.py         # known-timing thigh IMU for the demo and tests
+  cli.py               # imu-gait-events demo | download | evaluate | run
+tests/                 # unit tests and a CLI demo smoke test (no download)
+.github/workflows/     # pytest + demo on Python 3.10 and 3.12
 figures/               # example traces, error histograms, condition bars
 results/               # CSV tables from the evaluation in this README
 ```
@@ -188,4 +214,4 @@ The **code** in this repository is [MIT](LICENSE). The **dataset** is CC BY 4.0 
 
 本仓库从单侧大腿 IMU 检测着地（initial contact / 足跟着地）和离地（final contact / 足尖离地），并在公开的 Lendt（2025）数据集上比较两种文献方法。参考事件来自压力鞋垫地面反力，经过自适应阈值和人工校对。两种方法都无需训练，因此不存在被试泄漏。
 
-在全部 104 次试验、约 1.4 万个参考事件上，Gurchiek 等（2020）的长轴滤波方法整体更好，离地检测 F1 为 0.820（真阳性时间误差 MAE 21.1 ms）；4–5 km/h 跑台和户外离地 F1 分别达到 0.895、0.931 和 0.899。其着地检测在户外明显下降（F1 0.329），因为摆动中期长轴加速度已经越过 1 *g*，与论文中的过零规则冲突。基于 Teager–Kaiser 能量算子的方法整体较弱，但户外着地（F1 0.615）好于 Gurchiek。两种方法在 2 km/h 慢走时都明显变差。原始数据需按 CC BY 4.0 引用后自行下载，不包含在本仓库中。
+在全部 104 次试验、约 1.4 万个参考事件上，Gurchiek 等（2020）的长轴滤波方法整体更好，离地检测 F1 为 0.820（真阳性时间误差 MAE 21.1 ms）；4–5 km/h 跑台和户外离地 F1 分别达到 0.895、0.931 和 0.899。其着地检测在户外明显下降（F1 0.329），因为摆动中期长轴加速度已经越过 1 *g*，与论文中的过零规则冲突。基于 Teager–Kaiser 能量算子的方法整体较弱，但户外着地（F1 0.615）好于 Gurchiek。两种方法在 2 km/h 慢走时都明显变差。原始数据需按 CC BY 4.0 引用后自行下载，不包含在本仓库中。安装后可先运行 `imu-gait-events demo`：它只使用仓库内的合成大腿 IMU，不下载数据集，用来确认两条检测链路可以跑通。
